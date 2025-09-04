@@ -14,21 +14,18 @@ type Insight = {
   author?: string;
 };
 
-// ---------- helpers: strip/truncate/pick excerpt ---------------------------
-
+/* ---------- Helpers ---------- */
 function stripHtml(html?: string): string {
   if (!html) return "";
-  // Remove tags
-  let t = html.replace(/<script[\s\S]*?<\/script>/gi, "")
-              .replace(/<style[\s\S]*?<\/style>/gi, "")
-              .replace(/<[^>]+>/g, " ");
-  // Decode a couple of common entities
+  let t = html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<[^>]+>/g, " ");
   t = t.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
-  // Normalize whitespace
   return t.replace(/\u00A0/g, " ")
-          .replace(/\r?\n|\t/g, " ")
-          .replace(/ +/g, " ")
-          .trim();
+    .replace(/\r?\n|\t/g, " ")
+    .replace(/ +/g, " ")
+    .trim();
 }
 
 function truncateAtWord(s: string, max = 240): string {
@@ -40,22 +37,15 @@ function truncateAtWord(s: string, max = 240): string {
 }
 
 function pickExcerpt(p: any, max = 240): string {
-  // 1) Prefer real body text
-  const fromBody =
-    (typeof p.body_text === "string" && p.body_text) ||
-    stripHtml(p.body_html);
-
-  // 2) Secondary sources
+  const fromBody = (typeof p.body_text === "string" && p.body_text) || stripHtml(p.body_html);
   const fromDesc = stripHtml(p.description);
-  const fromSub  = stripHtml(p.subtitle);
+  const fromSub = stripHtml(p.subtitle);
 
   let chosen = stripHtml(fromBody || fromDesc || fromSub || "");
   chosen = truncateAtWord(chosen, max);
 
-  // Avoid duplicate with subtitle
   const sub = stripHtml(p.subtitle || "");
   if (chosen && sub && chosen.toLowerCase() === truncateAtWord(sub, max).toLowerCase()) {
-    // Try a different source order if they match
     const alt = stripHtml(fromBody ? fromDesc || fromSub : fromBody || fromSub);
     const altTrunc = truncateAtWord(alt, max);
     if (altTrunc && altTrunc.toLowerCase() !== truncateAtWord(sub, max).toLowerCase()) {
@@ -66,13 +56,20 @@ function pickExcerpt(p: any, max = 240): string {
   return chosen;
 }
 
-// ---------- normalization ---------------------------------------------------
-
+/* ---------- Normalization ---------- */
 function normalizePosts(domain: string, raw: any[]): Insight[] {
   return raw.map((p: any) => {
     const title = p.title ?? p.headline ?? "Untitled";
-    const subtitle = stripHtml(p.subtitle || ""); // keep as author wrote it
-    const excerpt = pickExcerpt(p, 240);          // body-derived where possible
+    const subtitle = stripHtml(p.subtitle || "");
+    const excerpt = pickExcerpt(p, 240);
+
+    const date =
+      p.published_at ??
+      p.publish_date ??
+      p.posted_at ??
+      p.created_at ??
+      p.date ??
+      null;
 
     return {
       id: String(p.id ?? p.slug ?? p.hash_id ?? p.canonical_url ?? Math.random()),
@@ -80,8 +77,11 @@ function normalizePosts(domain: string, raw: any[]): Insight[] {
       subtitle,
       excerpt,
       category: p.section?.name ?? p.type ?? "Insight",
-      pubDate: p.published_at ?? p.posted_at ?? p.date ?? null,
-      link: p.canonical_url ?? p.url ?? `https://${domain}.substack.com/p/${p.slug ?? ""}`,
+      pubDate: date || "Unknown date",
+      link:
+        p.canonical_url ??
+        p.url ??
+        `https://${domain}.substack.com/p/${p.slug ?? ""}`,
       imageUrl:
         p.cover_image ??
         p.image ??
@@ -95,8 +95,7 @@ function normalizePosts(domain: string, raw: any[]): Insight[] {
   });
 }
 
-// ---------- handler ---------------------------------------------------------
-
+/* ---------- Handler ---------- */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // CORS
   res.setHeader("Access-Control-Allow-Origin", "*");
